@@ -46,5 +46,5 @@ assert.ok(items.some(entry => entry.guestbookId === item.guestbookId));
 assert.ok(items.length <= 20);
 for (let index = 1; index < items.length; index++) assert.ok(items[index - 1].createdAt >= items[index].createdAt);
 const result = { verifiedAt: new Date().toISOString(), endpoint: graphqlEndpoint, checks: ['authenticated query', 'missing key rejected', 'five invalid mutations rejected', 'trimmed valid write', 'server generated ID and time', 'independent query returned saved item', 'latest-first and maximum 20'], savedTestEntry: item };
-await writeFile('evidence/guestbook-live-verification.json', JSON.stringify(result, null, 2) + '\n');
+await writeFile(process.argv[2] || 'evidence/guestbook-live-verification.json', JSON.stringify(result, null, 2) + '\n');
 console.log(JSON.stringify(result, null, 2));
