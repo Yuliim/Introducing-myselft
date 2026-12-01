@@ -1,0 +1,8 @@
+{
+  "checkedOn": "2026-12-01",
+  "liveQuery": {"httpStatus": 401, "errorType": "UnauthorizedException"},
+  "suspectedCause": "API key expiration; console expiration date not yet confirmed",
+  "localTests": {"serverValidation": "passed", "clientErrors": "passed"},
+  "pending": ["confirm and renew API key expiration", "redeploy updated app.js", "rerun live save/query verification", "capture current MVP screens"],
+  "previousLiveSuccessOn": "2026-11-23"
+}

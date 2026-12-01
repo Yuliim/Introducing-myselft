@@ -1,5 +1,10 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: AppSync and DynamoDB guestbook for Yurim portfolio
+Parameters:
+  ApiKeyExpiresAt:
+    Type: Number
+    Default: 1798761600
+    Description: API key expiration Unix seconds. Default 2027-01-01 UTC; choose a future date within 365 days when updating.
 Resources:
   GuestbookTable:
     Type: AWS::DynamoDB::Table
@@ -40,7 +45,8 @@ Resources:
     Type: AWS::AppSync::ApiKey
     Properties:
       ApiId: !GetAtt GuestbookApi.ApiId
-      Description: Public browser key for coursework - expires 7 days after creation
+      Description: Public browser key for coursework with explicit expiration
+      Expires: !Ref ApiKeyExpiresAt
   Schema:
     Type: AWS::AppSync::GraphQLSchema
     Properties:

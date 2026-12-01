@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><title>3주차 MVP 구현 및 디버깅 이력서</title>
+<style>body{font:16px/1.75 'Malgun Gothic',sans-serif;color:#172331;max-width:860px;margin:45px auto;padding:0 24px}h1{font-size:28px}h2{font-size:21px;margin-top:32px}h3{font-size:17px}table{border-collapse:collapse;width:100%;margin:18px 0}th,td{border:1px solid #ccd2d9;padding:10px 13px;text-align:left}th{background:#edf1f6}code{overflow-wrap:anywhere}small{color:#526174}@media print{body{margin:0;max-width:none;font-size:10.5pt}h2,h3{break-after:avoid}tr{break-inside:avoid}@page{size:A4;margin:20mm}}</style>
+<h1>자기소개 웹앱 MVP 구현 및 디버깅 이력서</h1>
+<p>클라우드 데이터베이스 · 3주차<br>한양대학교 ERICA · 2023038604 · 황유림<br>점검일: 2026년 12월 1일</p>
+<h2>1 MVP 구성</h2>
+<p>기존 기획서에 따라 HTML·CSS·JavaScript 화면을 S3와 CloudFront로 제공하고, 방명록은 AppSync GraphQL API를 통해 DynamoDB에 저장·조회하도록 구현하였다. 이번 점검에서는 API 인증과 입력 검증, 오류 안내를 확인하였다.</p>
+<table><tr><th>항목</th><th>구현 내용</th></tr><tr><td>DynamoDB 키</td><td>기본 테이블 파티션 키: guestbookId(String). 기본 테이블의 정렬 키는 없음. 최신순 조회용 ByCreatedAt 인덱스의 파티션 키는 feed(String), 정렬 키는 sortKey(String)로 구성하였다.</td></tr><tr><td>정렬 기준</td><td>feed=PUBLIC, sortKey=서버 작성 시각#ID. 인덱스 Query를 역방향으로 실행하고 최대 20건을 조회한다.</td></tr><tr><td>AppSync</td><td>API 키 인증. Query listGuestbook과 Mutation addGuestbook, JavaScript 리졸버 2개.</td></tr><tr><td>IAM 최소 권한</td><td>신뢰 주체는 appsync.amazonaws.com. 해당 테이블에 dynamodb:PutItem, 해당 인덱스에 dynamodb:Query만 허용한다.</td></tr><tr><td>입력과 저장</td><td>닉네임 2~20자, 메시지 1~200자, 공백만 입력 거부. 브라우저와 서버에서 검증하며 ID·작성 시각은 서버에서 생성한다.</td></tr></table>
+<p><small>기획서의 guestbookId 기본 키를 유지하면서 인덱스에 파티션 키와 정렬 키를 구성하였다. 과제에서 기본 테이블 자체의 복합 키를 요구하는 경우에는 이 설계와의 차이를 확인해야 한다. 기존 데이터가 있는 테이블의 키를 임의로 변경하지 않았다.</small></p>
+<h2>2 디버깅 이력</h2>
+<h3>D01 방명록 API의 인증 오류</h3>
+<p><b>발생 현상:</b> 12월 1일 기존 API 키로 listGuestbook을 요청하자 HTTP 401과 UnauthorizedException이 반환되었다. CloudFront의 config.js에도 같은 키가 배포되어 있음을 확인하였다.</p>
+<p><b>원인 분석:</b> 기존 템플릿은 API 키 만료일을 생략하여 기본 7일 유효기간을 사용했다. 키를 생성한 11월 23일로부터 7일 이상 경과했으므로 만료가 유력하다. 다만 401 응답만으로 키 만료를 확정할 수 없어 AppSync 콘솔의 만료일 확인이 필요하다.</p>
+<p><b>해결 과정:</b> 기존 키의 만료일 연장을 요청하였다. 재발 방지를 위해 CloudFormation에 ApiKeyExpiresAt 파라미터를 추가하고 Expires에 연결했다. 템플릿 기본값은 2027년 1월 1일 00:00 UTC이며, 실제 적용 시 제출 일정에 맞춰 미래 만료일을 지정한다.</p>
+<p><b>현재 결과:</b> 코드 수정 완료. 콘솔 만료일 확인·키 갱신 및 실제 API 재검증은 대기 중이다. 인증 복구 완료로 기록하지 않는다.</p>
+<h3>D02 인증 오류가 일반 조회 오류로 표시됨</h3>
+<p><b>발생 현상:</b> 기존 코드가 HTTP 오류와 GraphQL 오류를 모두 일반 예외로 처리하여, 인증이 거부되어도 방문자에게 일반적인 재시도 안내만 표시하였다.</p>
+<p><b>원인 분석:</b> HTTP 상태와 GraphQL errorType을 구분하지 않았다.</p>
+<p><b>해결 과정:</b> HTTP 401·403 및 UnauthorizedException을 인증 오류로 분류하고 “인증이 만료되었거나 연결 설정이 올바르지 않습니다”라는 안내를 추가하였다. ValidationError는 입력 규칙 안내로 구분하였다. 등록 요청의 네트워크·시간 초과는 저장 여부가 불확실하므로, 중복 등록을 피하도록 목록 확인을 안내한다.</p>
+<p><b>검증 결과:</b> 401·403, GraphQL 입력 오류, JSON이 아닌 서버 오류, 정상 조회와 시간 초과 안내에 대한 로컬 테스트가 통과하였다. 수정한 app.js의 S3 재업로드 후 브라우저 확인은 별도로 필요하다.</p>
+<h2>3 검증 기록과 남은 확인</h2>
+<table><tr><th>검증 항목</th><th>확인 결과</th></tr><tr><td>서버 입력 경계값·공백 거부·서버 ID와 시각</td><td>12월 1일 로컬 리졸버 에뮬레이션 통과</td></tr><tr><td>최신순 인덱스 Query 및 최대 20건 설정</td><td>12월 1일 로컬 테스트 통과. 실제 21건 경계 테스트는 미수행</td></tr><tr><td>오류 분류와 안내, 브라우저 복원 입력 글자 수</td><td>12월 1일 로컬 회귀 테스트 통과</td></tr><tr><td>현재 실제 AppSync 조회</td><td>12월 1일 HTTP 401 재현. 키 갱신 후 재검증 필요</td></tr><tr><td>실제 저장·독립 요청 재조회</td><td>11월 23일 통과 기록 있음. 12월 1일 재검증은 인증 복구 후 진행</td></tr><tr><td>브라우저 등록·새로고침 후 유지</td><td>11월 23일 사용자 확인 완료. 이번 제출용 최신 화면은 다시 확인 필요</td></tr></table>
+<h2>4 제출용 MVP 화면</h2>
+<p>인증 복구 및 웹 파일 재배포 후 다음 실제 화면을 첨부한다. 이 문서의 안내는 캡처 자체를 대신하지 않는다.</p>
+<ol><li>CloudFront 주소와 Home 화면</li><li>프로젝트 상세 보기 창</li><li>방명록 정상 등록 후 글·작성 시각·성공 안내</li><li>페이지 새로고침 후에도 방명록 글이 유지되는 화면</li><li>필수값 또는 글자 수 위반 시 입력 오류 안내</li></ol>
+<p>서비스 URL: <a href="https://ddy87lih0zb2d.cloudfront.net">https://ddy87lih0zb2d.cloudfront.net</a></p>
+<p><small>참고: AWS AppSync API Key 및 UpdateApiKey 공식 문서. API 키는 브라우저 공개용 인증 수단이며 사용자별 로그인이나 스팸 차단을 대신하지 않는다.</small></p>
+</html>

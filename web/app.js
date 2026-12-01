@@ -27,11 +27,30 @@ let loadVersion = 0;
 const confirmedEntries = new Map();
 const ready = /^https:\/\/.+\.appsync-api\..+\.amazonaws\.com\/graphql$/.test(config.graphqlEndpoint || '') && !!config.apiKey;
 const message = document.querySelector('#message');
-message.addEventListener('input', () => { document.querySelector('#count').textContent = `${message.value.length} / 200`; });
+function updateMessageCount() {
+  document.querySelector('#count').textContent = `${message.value.length} / 200`;
+}
+message.addEventListener('input', updateMessageCount);
+window.addEventListener('pageshow', updateMessageCount);
+updateMessageCount();
+function guestbookErrorMessage(error, action) {
+  if (error.kind === 'auth') return '방명록 인증이 만료되었거나 연결 설정이 올바르지 않습니다. 관리자에게 알려주세요.';
+  if (error.kind === 'validation') return '닉네임은 2~20자, 메시지는 1~200자로 입력해주세요. 공백만 입력할 수 없습니다.';
+  if (action === '등록' && (error.name === 'TimeoutError' || error.name === 'TypeError')) {
+    return '등록 결과를 확인하지 못했습니다. 중복 등록을 피하려면 목록 새로고침으로 확인한 후 다시 시도해주세요. 입력 내용은 유지했습니다.';
+  }
+  return action === '조회' ? '방명록을 불러오지 못했습니다. 잠시 후 목록 새로고침을 눌러주세요.' : '등록하지 못했습니다. 입력 내용을 유지했으니 잠시 후 다시 시도해주세요.';
+}
 async function graphql(query, variables = {}) {
   const response = await fetch(config.graphqlEndpoint, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': config.apiKey }, body: JSON.stringify({ query, variables }), signal: AbortSignal.timeout(15000) });
-  const result = await response.json();
-  if (!response.ok || result.errors || !result.data) throw new Error('API request failed');
+  let result;
+  try { result = await response.json(); } catch { result = null; }
+  if (!response.ok || result?.errors?.length || !result?.data) {
+    const error = new Error('API request failed');
+    const types = result?.errors?.map(item => item.errorType) || [];
+    error.kind = response.status === 401 || response.status === 403 || types.includes('UnauthorizedException') ? 'auth' : types.includes('ValidationError') ? 'validation' : 'service';
+    throw error;
+  }
   return result.data;
 }
 async function loadEntries() {
@@ -57,7 +76,7 @@ async function loadEntries() {
     }
     status.textContent = latest.length ? '최신 방명록 최대 20건입니다.' : '첫 번째 방명록을 남겨주세요.';
     return true;
-  } catch { if (version === loadVersion) status.textContent = '방명록을 불러오지 못했습니다. 잠시 후 목록 새로고침을 눌러주세요.'; return false; }
+  } catch (error) { if (version === loadVersion) status.textContent = guestbookErrorMessage(error, '조회'); return false; }
 }
 form.addEventListener('submit', async event => {
   event.preventDefault();
@@ -69,10 +88,10 @@ form.addEventListener('submit', async event => {
   try {
     const data = await graphql('mutation Add($nickname: String!, $message: String!) { addGuestbook(nickname: $nickname, message: $message) { guestbookId nickname message createdAt } }', { nickname, message: text });
     confirmedEntries.set(data.addGuestbook.guestbookId, data.addGuestbook);
-    form.reset(); document.querySelector('#count').textContent = '0 / 200';
+    form.reset(); updateMessageCount();
     const loaded = await loadEntries();
     status.textContent = loaded ? '등록했습니다. 새 글이 목록 맨 위에 반영되었습니다.' : '등록은 완료했지만 목록 조회에 실패했습니다. 목록 새로고침을 눌러주세요.';
-  } catch { status.textContent = '등록하지 못했습니다. 입력 내용을 유지했으니 잠시 후 다시 시도해주세요.'; }
+  } catch (error) { status.textContent = guestbookErrorMessage(error, '등록'); }
   finally { button.disabled = false; }
 });
 if (!ready) form.querySelector('button').disabled = true;
